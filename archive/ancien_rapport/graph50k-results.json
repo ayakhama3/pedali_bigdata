@@ -1,0 +1,257 @@
+{
+  "event_count": 50000,
+  "ended_with_stations": 15918,
+  "vertices": 400,
+  "edges": 12234,
+  "self_loops": 284,
+  "roundtrips": 3588,
+  "tour_edges": 12,
+  "tour_cycles": 1,
+  "drain_station": [
+    {
+      "period": "journee",
+      "arrivals": 0,
+      "departures": 63,
+      "net_balance": -63,
+      "ratio": -3.15
+    },
+    {
+      "period": "matin",
+      "arrivals": 0,
+      "departures": 29,
+      "net_balance": -29,
+      "ratio": -1.45
+    },
+    {
+      "period": "soir",
+      "arrivals": 0,
+      "departures": 20,
+      "net_balance": -20,
+      "ratio": -1.0
+    }
+  ],
+  "top_pagerank": [
+    {
+      "id": "S-MAR-001",
+      "pagerank": 3.008317630556236
+    },
+    {
+      "id": "S-CAS-002",
+      "pagerank": 2.919403003183599
+    },
+    {
+      "id": "S-RAB-001",
+      "pagerank": 2.8015632393157044
+    },
+    {
+      "id": "S-TNG-007",
+      "pagerank": 2.695558707195336
+    },
+    {
+      "id": "S-RAB-002",
+      "pagerank": 2.582429390527138
+    },
+    {
+      "id": "S-CAS-001",
+      "pagerank": 2.4754460344968092
+    },
+    {
+      "id": "S-TNG-001",
+      "pagerank": 2.4380148037640557
+    },
+    {
+      "id": "S-MAR-008",
+      "pagerank": 2.259947444019225
+    },
+    {
+      "id": "S-CAS-003",
+      "pagerank": 2.093553443533251
+    },
+    {
+      "id": "S-TNG-058",
+      "pagerank": 2.075421911351187
+    }
+  ],
+  "recommendations": [
+    {
+      "id": "S-CAS-074",
+      "city": "Casablanca",
+      "period": "journee",
+      "arrivals": 0,
+      "departures": 63,
+      "net_balance": -63,
+      "ratio": -3.15
+    },
+    {
+      "id": "S-CAS-027",
+      "city": "Casablanca",
+      "period": "soir",
+      "arrivals": 22,
+      "departures": 3,
+      "net_balance": 19,
+      "ratio": 1.9
+    },
+    {
+      "id": "S-CAS-027",
+      "city": "Casablanca",
+      "period": "matin",
+      "arrivals": 1,
+      "departures": 20,
+      "net_balance": -19,
+      "ratio": -1.9
+    },
+    {
+      "id": "S-TNG-046",
+      "city": "Tanger",
+      "period": "matin",
+      "arrivals": 44,
+      "departures": 6,
+      "net_balance": 38,
+      "ratio": 1.7272727272727273
+    },
+    {
+      "id": "S-MAR-039",
+      "city": "Marrakech",
+      "period": "soir",
+      "arrivals": 21,
+      "departures": 2,
+      "net_balance": 19,
+      "ratio": 1.7272727272727273
+    },
+    {
+      "id": "S-MAR-037",
+      "city": "Marrakech",
+      "period": "soir",
+      "arrivals": 4,
+      "departures": 42,
+      "net_balance": -38,
+      "ratio": -1.7272727272727273
+    },
+    {
+      "id": "S-TNG-026",
+      "city": "Tanger",
+      "period": "matin",
+      "arrivals": 44,
+      "departures": 5,
+      "net_balance": 39,
+      "ratio": 1.625
+    },
+    {
+      "id": "S-MAR-052",
+      "city": "Marrakech",
+      "period": "matin",
+      "arrivals": 36,
+      "departures": 1,
+      "net_balance": 35,
+      "ratio": 1.5909090909090908
+    },
+    {
+      "id": "S-CAS-020",
+      "city": "Casablanca",
+      "period": "matin",
+      "arrivals": 1,
+      "departures": 16,
+      "net_balance": -15,
+      "ratio": -1.5
+    },
+    {
+      "id": "S-MAR-082",
+      "city": "Marrakech",
+      "period": "matin",
+      "arrivals": 33,
+      "departures": 6,
+      "net_balance": 27,
+      "ratio": 1.5
+    },
+    {
+      "id": "S-MAR-051",
+      "city": "Marrakech",
+      "period": "matin",
+      "arrivals": 0,
+      "departures": 16,
+      "net_balance": -16,
+      "ratio": -1.4545454545454546
+    },
+    {
+      "id": "S-CAS-074",
+      "city": "Casablanca",
+      "period": "matin",
+      "arrivals": 0,
+      "departures": 29,
+      "net_balance": -29,
+      "ratio": -1.45
+    },
+    {
+      "id": "S-MAR-082",
+      "city": "Marrakech",
+      "period": "soir",
+      "arrivals": 4,
+      "departures": 30,
+      "net_balance": -26,
+      "ratio": -1.4444444444444444
+    },
+    {
+      "id": "S-CAS-034",
+      "city": "Casablanca",
+      "period": "soir",
+      "arrivals": 28,
+      "departures": 5,
+      "net_balance": 23,
+      "ratio": 1.4375
+    },
+    {
+      "id": "S-RAB-044",
+      "city": "Rabat",
+      "period": "matin",
+      "arrivals": 0,
+      "departures": 21,
+      "net_balance": -21,
+      "ratio": -1.4
+    },
+    {
+      "id": "S-RAB-056",
+      "city": "Rabat",
+      "period": "soir",
+      "arrivals": 4,
+      "departures": 39,
+      "net_balance": -35,
+      "ratio": -1.4
+    },
+    {
+      "id": "S-TNG-035",
+      "city": "Tanger",
+      "period": "soir",
+      "arrivals": 19,
+      "departures": 5,
+      "net_balance": 14,
+      "ratio": 1.4
+    },
+    {
+      "id": "S-RAB-048",
+      "city": "Rabat",
+      "period": "soir",
+      "arrivals": 15,
+      "departures": 1,
+      "net_balance": 14,
+      "ratio": 1.4
+    },
+    {
+      "id": "S-MAR-047",
+      "city": "Marrakech",
+      "period": "matin",
+      "arrivals": 39,
+      "departures": 6,
+      "net_balance": 33,
+      "ratio": 1.375
+    },
+    {
+      "id": "S-RAB-050",
+      "city": "Rabat",
+      "period": "matin",
+      "arrivals": 34,
+      "departures": 4,
+      "net_balance": 30,
+      "ratio": 1.3636363636363635
+    }
+  ]
+}

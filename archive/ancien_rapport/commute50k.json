@@ -1,0 +1,17 @@
+[
+  {
+    "period": "journee",
+    "res_to_business": 587,
+    "business_to_res": 449
+  },
+  {
+    "period": "matin",
+    "res_to_business": 1594,
+    "business_to_res": 25
+  },
+  {
+    "period": "soir",
+    "res_to_business": 73,
+    "business_to_res": 1572
+  }
+]

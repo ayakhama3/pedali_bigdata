@@ -1,0 +1,61 @@
+<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Pedali.ma — Rapport de projet</title><style>
+@page{size:A4;margin:14mm 15mm 15mm}
+body{font:9.6pt/1.4 "Segoe UI",Arial,sans-serif;color:#191919;margin:0}
+h1{font-size:19pt;margin:0 0 2pt;color:#123a63}h2{font-size:13pt;color:#123a63;border-bottom:1.2pt solid #123a63;padding-bottom:2pt;margin:13pt 0 5pt;break-after:avoid}
+h3{font-size:10.4pt;color:#1b64be;margin:8pt 0 2pt;break-after:avoid}p{margin:3pt 0 5pt}ul,ol{margin:2pt 0 5pt;padding-left:15pt}li{margin:1pt 0}
+table{border-collapse:collapse;width:100%;margin:4pt 0 7pt;font-size:8.6pt;break-inside:avoid}th{background:#e9f1fb;text-align:left}th,td{border:.5pt solid #c4ccd6;padding:2pt 5pt;vertical-align:top}td.n,th.n{text-align:right}
+code{font:8.4pt Consolas,monospace;background:#f2f4f7;padding:0 2pt}pre{font:7.3pt/1.25 Consolas,monospace;background:#f6f7f9;border:.5pt solid #d5dae1;padding:4pt 6pt;margin:3pt 0 6pt;white-space:pre;overflow:hidden;break-inside:avoid}
+figure{margin:4pt 0 7pt;break-inside:avoid;text-align:center}figure img{max-width:100%;box-sizing:border-box;border:.5pt solid #c4ccd6}figcaption{font-size:8pt;color:#555;margin-top:2pt}
+.duo{display:flex;gap:9pt;align-items:flex-start}.duo>*{flex:1;min-width:0}.sub{color:#555}
+</style></head><body>
+<h1>Pedali.ma — plateforme Big Data de mobilité partagée</h1>
+<p class="sub">Projet Écosystème Big Data 2 · 5<sup>e</sup> année EMSI · 2026–2027 · Rapport des parties 1 à 6<br>
+Spark 3.5.3 · Scala 2.12.18 · Kafka 3.8.0 (KRaft) · Delta Lake 3.2.0 · GraphFrames 0.10.0 · MinIO<br>Binôme : Aya Khama et Ghita El Idrissi</p>
+
+<h2>1. Cluster et positionnement</h2>
+<p>Docker Compose déploie Kafka (topic <code>trips</code>, 3 partitions), un Spark Master, deux Workers (2 cœurs et 2 Go chacun), MinIO (bucket <code>lake</code>) et Jupyter. <code>sc.defaultParallelism</code> vaut 4. L'interface du Master est publiée sur le port 8090, car 8080 est occupé sur notre poste.</p>
+<table><tr><th>Rôle</th><th>Dans notre déploiement</th></tr>
+<tr><td>Driver</td><td>Conteneur <code>jupyter</code> : exécute le notebook, construit le DAG et planifie les tâches.</td></tr>
+<tr><td>SparkContext</td><td>Objet <code>sc</code> du Driver : connexion au cluster, création des RDD, demande des ressources.</td></tr>
+<tr><td>Cluster Manager</td><td><code>spark-master</code> (mode standalone) : attribue les cœurs et la mémoire des Workers aux applications.</td></tr>
+<tr><td>Executors</td><td>Un par Worker (1 Go) : exécutent les tâches et gardent en mémoire le cache et l'état du streaming.</td></tr></table>
+<p><b>Deux limites de MapReduce corrigées par Spark.</b> (1) MapReduce écrit sur disque entre chaque étape. Spark garde les données en mémoire : sur notre historique, relire le RDD en cache prend 0,38 s contre 1,50 s, et PageRank, qui est itératif, en profite directement. (2) MapReduce ne traite que des lots. Structured Streaming permet de calculer les indicateurs de Pedali en continu, avec la même API que le batch.</p>
+<figure><img src="../../screenshots/j2_spark_master.png" style="width:78%;height:62mm;object-fit:cover;object-position:top"><figcaption>Figure 1 — Spark Master : 2 Workers ALIVE, application de la partie 5 en cours.</figcaption></figure>
+
+<h2>2. Traitement batch avec les RDD</h2>
+<p>Historique : 50 000 événements, dont 15 918 <code>ENDED</code> (15 612 trajets distincts, soit 1,9 % de doublons). Cette partie garde les doublons, comme demandé ; ils sont retirés à partir de la couche Silver.</p>
+<div class="duo"><table><tr><th>Ville</th><th class="n">CA (MAD)</th><th class="n">BIKE (s)</th><th class="n">EBIKE (s)</th><th class="n">SCOOTER (s)</th></tr>
+<tr><td>Casablanca</td><td class="n">114 023,63</td><td class="n">1 674,0</td><td class="n">1 273,1</td><td class="n">1 372,3</td></tr>
+<tr><td>Marrakech</td><td class="n">59 185,71</td><td class="n">1 501,5</td><td class="n">1 049,1</td><td class="n">1 077,8</td></tr>
+<tr><td>Rabat</td><td class="n">57 259,36</td><td class="n">1 413,4</td><td class="n">1 044,5</td><td class="n">1 140,7</td></tr>
+<tr><td>Tanger</td><td class="n">46 185,24</td><td class="n">1 417,3</td><td class="n">1 007,0</td><td class="n">1 072,7</td></tr></table>
+<table style="flex:.45"><tr><th>Top 5 départs</th><th class="n">Trajets</th></tr><tr><td>S-MAR-002</td><td class="n">168</td></tr><tr><td>S-MAR-004</td><td class="n">160</td></tr><tr><td>S-MAR-005</td><td class="n">152</td></tr><tr><td>S-CAS-001</td><td class="n">147</td></tr><tr><td>S-MAR-001</td><td class="n">137</td></tr></table></div>
+<div class="duo"><div><p><b>Transformations (lazy)</b> : <code>textFile</code>, <code>map</code>, <code>filter</code>, <code>reduceByKey</code>, <code>mapValues</code>. <b>Actions</b> : <code>count</code>, <code>collect</code>, <code>take</code>, <code>takeOrdered</code>. Définir le calcul prend 0,05 s, l'exécuter 1,47 s.</p>
+<p><b>Stages et shuffle.</b> Le job compte 2 stages. Le premier lit, filtre et fait une somme partielle par partition. <code>reduceByKey</code> impose ensuite d'envoyer toutes les valeurs d'une même ville vers la même partition : c'est le shuffle, frontière entre les stages. Grâce à la somme partielle, 2,7 Kio seulement circulent pour 15,4 Mio lus.</p>
+<p><b>Tolérance aux pannes.</b> Le lineage (<code>toDebugString()</code>) décrit comment recalculer chaque partition. Si un Executor tombe, Spark ne rejoue que les partitions perdues, sans réplication des données.</p></div>
+<figure><img src="../../screenshots/p2_dag_ca_ville.png"><figcaption>Figure 2 — DAG du CA par ville : 2 stages, 2,7 Kio de shuffle.</figcaption></figure></div>
+
+<h2>3. Spark SQL et DataFrames</h2>
+<p>Schéma explicite (<code>StructType</code>), même CA par ville en DataFrame et en SQL. La jointure avec les 400 stations conserve les 15 918 trajets. À Casablanca, les centres d'affaires arrivent en tête (2 310 trajets, 42 973 MAD) ; à Marrakech, c'est le tourisme (1 221 trajets, 18 744 MAD). Silver : 15 612 trajets en Parquet partitionné par <code>city</code>.</p>
+<p><b><code>explain(True)</code> sur la jointure.</b> Le plan logique analysé reprend l'écriture du code. Le plan optimisé par Catalyst descend le filtre <code>status = ENDED</code> dans la lecture, ajoute <code>isnotnull</code> sur les clés et ne lit que 4 colonnes de trajets et 2 de stations. Le plan physique choisit un <b>BroadcastHashJoin</b> : la table des stations, très petite, est copiée sur chaque Executor, donc les trajets ne sont pas mélangés. En interdisant la diffusion, on obtient un <code>SortMergeJoin</code> avec deux <code>Exchange</code>.</p>
+<figure><img src="../../screenshots/p3_explain_physique.png" style="width:88%"><figcaption>Figure 3 — Plan physique : BroadcastHashJoin et filtres poussés vers la lecture.</figcaption></figure>
+<table><tr><th></th><th>RDD</th><th>DataFrame</th><th>Dataset</th></tr>
+<tr><td>Typage</td><td>Objets quelconques, sans schéma</td><td>Colonnes nommées, vérifiées à l'exécution</td><td>Objets typés, vérifiés à la compilation (Scala/Java)</td></tr>
+<tr><td>Optimisation</td><td>Aucune</td><td>Catalyst et Tungsten</td><td>Catalyst et Tungsten ; les lambdas restent opaques</td></tr>
+<tr><td>CA par ville (médiane)</td><td>1,07 s</td><td>0,54 s, soit 2 fois plus rapide</td><td>Non disponible en PySpark</td></tr></table>
+<p><b>UDF ou <code>when/otherwise</code>.</b> Sur 1,6 million de lignes : 6,18 s avec l'UDF, 0,42 s sans, soit environ 15 fois moins. L'UDF envoie chaque ligne à un processus Python (<code>BatchEvalPython</code>) et Catalyst ne voit pas son contenu. <code>when/otherwise</code> reste dans la JVM et devient du code généré.</p>
+
+<h2>4. Structured Streaming depuis Kafka</h2>
+<p><b>Modèle.</b> La source Kafka alimente une <b>table infinie</b> ; la transformation est une requête ordinaire sur cette table ; le sink reçoit le résultat à chaque déclenchement. Notre notebook lance trois traitements à 20 événements/s : flux brut en console, copie JSON dans Bronze avec son propre checkpoint, et comptage par ville et statut.</p>
+<div class="duo"><table><tr><th>Déclenchement</th><th>Micro-batch</th><th>Continu</th></tr>
+<tr><td>Syntaxe</td><td><code>processingTime="10 seconds"</code></td><td><code>continuous="1 second"</code></td></tr>
+<tr><td>Latence</td><td>100 ms à quelques secondes</td><td>quelques millisecondes</td></tr>
+<tr><td>Garantie</td><td>exactly-once possible</td><td>at-least-once</td></tr>
+<tr><td>Agrégations</td><td>oui</td><td>non</td></tr></table>
+<table><tr><th>Mode</th><th>Ce qui est écrit</th></tr><tr><td><code>append</code></td><td>Lignes nouvelles et définitives (Bronze, Silver, Gold)</td></tr><tr><td><code>update</code></td><td>Lignes modifiées par le batch</td></tr><tr><td><code>complete</code></td><td>Tout le résultat (comptage par ville et statut)</td></tr></table></div>
+<figure><img src="../../screenshots/p4_console_top.png" style="width:66%"><figcaption>Figure 4 — Sink console en mode append : micro-batches successifs.</figcaption></figure>
+<div class="duo"><table><tr><th>Mode complete, statut ENDED</th><th class="n">Batch 1</th><th class="n">Batch 2</th><th class="n">Batch 3</th></tr><tr><td>Casablanca</td><td class="n">15</td><td class="n">32</td><td class="n">48</td></tr><tr><td>Marrakech</td><td class="n">19</td><td class="n">32</td><td class="n">36</td></tr><tr><td>Rabat</td><td class="n">9</td><td class="n">28</td><td class="n">33</td></tr><tr><td>Tanger</td><td class="n">13</td><td class="n">20</td><td class="n">33</td></tr></table>
+<table><tr><th>Batch</th><th class="n">Lignes</th><th>max(event_time)</th><th>Watermark</th><th class="n">Ignorées</th></tr><tr><td>1</td><td class="n">253</td><td>17:25:23</td><td>17:15:11</td><td class="n">0</td></tr><tr><td>2</td><td class="n">149</td><td>17:25:29</td><td>17:15:23</td><td class="n">2</td></tr><tr><td>4</td><td class="n">213</td><td>17:25:49</td><td>17:15:39</td><td class="n">3</td></tr><tr><td>7</td><td class="n">209</td><td>17:26:19</td><td>17:16:09</td><td class="n">2</td></tr></table></div>
+<p class="sub">Le watermark appliqué à un batch est calculé à partir du batch précédent.</p>
+<p><b>Watermark de 10 minutes.</b> Le watermark vaut <code>max(event_time) − 10 min</code>. Exemple tiré de nos logs : <code>T-9796036706</code> (<code>CANCELLED</code>) s'est produit à 17:11:15 et n'est arrivé dans Kafka qu'à 17:26:13, soit 15 minutes plus tard. Le watermark valait alors environ 17:16 : la fenêtre 17:11–17:12 était fermée, donc l'événement est exclu de l'agrégat. Il reste dans Bronze, qui n'a pas de watermark. Un événement tardif dont la fenêtre est encore ouverte est compté : c'est la fin de la fenêtre qui décide. Sur la durée du test, 13 lignes ont été écartées.</p>
+<p><b>Bronze.</b> 5 833 messages écrits, 5 833 couples (partition, offset) distincts, et des offsets continus de 0 au dernier sur les trois partitions.</p>

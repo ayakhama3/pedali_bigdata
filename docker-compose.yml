@@ -1,0 +1,149 @@
+name: pedali
+
+x-spark-build: &spark-build
+  build:
+    context: .
+    dockerfile: Dockerfile
+  image: pedali-spark:3.5.3
+
+services:
+  # ---------- Kafka (mode KRaft, sans ZooKeeper) ----------
+  kafka:
+    image: apache/kafka:3.8.0
+    container_name: kafka
+    ports:
+      - "9094:9094"   # accès depuis ta machine (producer.py en local)
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093,EXTERNAL://:9094
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,EXTERNAL://localhost:9094
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,EXTERNAL:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+    volumes:
+      - kafka-data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list"]
+      interval: 10s
+      timeout: 10s
+      retries: 15
+
+  # Crée le topic "trips" avec 3 partitions, puis s'arrête
+  kafka-init:
+    image: apache/kafka:3.8.0
+    container_name: kafka-init
+    depends_on:
+      kafka:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 \
+          --create --if-not-exists --topic trips --partitions 3 --replication-factor 1
+        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --describe --topic trips
+    restart: "no"
+
+  # ---------- MinIO (stockage objet compatible S3) ----------
+  minio:
+    # Image MinIO gratuite de Chainguard (Docker Hub et quay.io ne sont plus accessibles sans compte)
+    image: cgr.dev/chainguard/minio:latest
+    container_name: minio
+    # root : évite les erreurs de droits d'écriture sur le volume (l'image tourne sinon en utilisateur non-root)
+    user: "0:0"
+    entrypoint: ["minio"]
+    command: ["server", "/data", "--console-address", ":9001"]
+    ports:
+      - "9000:9000"   # API S3
+      - "9001:9001"   # console web
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin123
+    volumes:
+      - minio-lake:/data
+
+  # Crée le bucket "lake" (avec nouvelles tentatives tant que MinIO n'est pas prêt), puis s'arrête
+  minio-init:
+    image: amazon/aws-cli:2.27.49
+    container_name: minio-init
+    depends_on:
+      - minio
+    environment:
+      AWS_ACCESS_KEY_ID: minioadmin
+      AWS_SECRET_ACCESS_KEY: minioadmin123
+      AWS_DEFAULT_REGION: us-east-1
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        for i in $$(seq 1 30); do
+          if aws s3api head-bucket --bucket lake --endpoint-url http://minio:9000 >/dev/null 2>&1; then
+            echo "Le bucket lake existe déjà."; exit 0
+          fi
+          if aws s3api create-bucket --bucket lake --endpoint-url http://minio:9000 >/dev/null 2>&1; then
+            echo "Bucket lake créé."; exit 0
+          fi
+          echo "MinIO pas encore prêt, nouvel essai..."; sleep 2
+        done
+        echo "Impossible de créer ou vérifier le bucket lake."; exit 1
+    restart: "no"
+
+  # ---------- Spark standalone : 1 Master + 2 Workers ----------
+  spark-master:
+    <<: *spark-build
+    container_name: spark-master
+    hostname: spark-master
+    command: ["/opt/spark/bin/spark-class", "org.apache.spark.deploy.master.Master",
+              "--host", "spark-master", "--port", "7077", "--webui-port", "8080"]
+    ports:
+      - "8090:8080"   # Spark Master UI (8090 car Oracle occupe déjà 8080 sur ce PC)
+      - "7077:7077"
+
+  spark-worker-1:
+    <<: *spark-build
+    container_name: spark-worker-1
+    hostname: spark-worker-1
+    command: ["/opt/spark/bin/spark-class", "org.apache.spark.deploy.worker.Worker",
+              "spark://spark-master:7077", "--cores", "2", "--memory", "2g", "--webui-port", "8081"]
+    depends_on:
+      - spark-master
+    ports:
+      - "8081:8081"
+
+  spark-worker-2:
+    <<: *spark-build
+    container_name: spark-worker-2
+    hostname: spark-worker-2
+    command: ["/opt/spark/bin/spark-class", "org.apache.spark.deploy.worker.Worker",
+              "spark://spark-master:7077", "--cores", "2", "--memory", "2g", "--webui-port", "8082"]
+    depends_on:
+      - spark-master
+    ports:
+      - "8082:8082"
+
+  # ---------- Jupyter + PySpark (c'est ici que tourne le Driver) ----------
+  jupyter:
+    <<: *spark-build
+    container_name: jupyter
+    hostname: jupyter
+    command: ["jupyter", "lab", "--ip=0.0.0.0", "--port=8888", "--no-browser",
+              "--ServerApp.token=", "--ServerApp.password="]
+    depends_on:
+      - spark-master
+      - kafka
+      - minio
+    ports:
+      - "8888:8888"   # JupyterLab
+      - "4040:4040"   # Spark UI du Driver (DAG, stages)
+    volumes:
+      - ./notebooks:/home/spark/work
+      - ./producer:/home/spark/producer:ro
+      - ./data:/home/spark/data:ro
+
+volumes:
+  kafka-data:
+  minio-lake:

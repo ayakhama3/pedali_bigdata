@@ -1,0 +1,28 @@
+<h2>5. Pipeline de production Spark–Kafka</h2>
+<p>Kafka → watermark 10 min et <code>dropDuplicates(["trip_id","status"])</code> → jointure stream-static avec les stations (quartier, type de zone) → <code>trip_band</code> → Silver et Gold. Quatre requêtes tournent en parallèle, chacune avec son checkpoint.</p>
+<table><tr><th>Sortie</th><th>Calcul</th><th>Format</th><th>Exemple observé</th></tr>
+<tr><td><code>silver/trips_clean</code></td><td>Flux nettoyé et enrichi</td><td>Parquet, par <code>city</code> et <code>date</code></td><td>12 063 lignes, 0 doublon</td></tr>
+<tr><td><code>gold/kpi_city_10min</code></td><td>Tumbling 10 min : trajets, CA, durée moyenne</td><td>Delta Lake</td><td>Casablanca 17:30–17:40 : 111 trajets, 2 361,92 MAD</td></tr>
+<tr><td><code>gold/kpi_city_sliding</code></td><td>Sliding 10 min / 5 min : pannes, annulations</td><td>Parquet</td><td>Casablanca 17:25–17:35 : 0,81 % et 1,68 %</td></tr>
+<tr><td><code>gold/user_sessions</code></td><td>Session, 5 min d'inactivité, par usager</td><td>Parquet</td><td>U-47085 : 5 trajets en 229 s d'activité</td></tr></table>
+<p class="sub">Pour que des fenêtres de 10 min se ferment pendant l'essai, le producteur simule 10 min par minute réelle, toujours à 20 événements/s. Des usagers y enchaînent donc des trajets de façon peu réaliste.</p>
+<div class="duo"><figure><img src="../../screenshots/p5_streaming_ui.png" style="height:43mm;object-fit:cover;object-position:top"><figcaption>Figure 5 — Quatre requêtes actives : 53 à 70 lignes/s traitées pour environ 16 lignes/s reçues.</figcaption></figure>
+<figure><img src="../../notebooks/p5_dashboard.png" style="height:43mm;width:auto"><figcaption>Figure 6 — Tableau de bord sur Gold. Le pic de 17:20 est la partie 4, en temps réel ; la suite est en temps accéléré.</figcaption></figure></div>
+<pre>DESCRIBE HISTORY delta.`s3a://lake/gold/kpi_city_10min/`
+|version|timestamp          |operation       |epochId|lignes|isolationLevel|
+|6      |2026-12-22 17:31:40|STREAMING UPDATE|6      |4     |Serializable  |      un micro-batch = un commit Delta ;
+|2      |2026-12-22 17:30:46|STREAMING UPDATE|2      |8     |Serializable  |      0 ligne quand aucune fenêtre
+|1      |2026-12-22 17:30:33|STREAMING UPDATE|1      |45    |Serializable  |      ne s'est fermée</pre>
+<h3>Reprise après arrêt</h3>
+<table><tr><th>Étape</th><th>Silver</th><th>Offsets (partitions 0 / 1 / 2)</th></tr>
+<tr><td>Arrêt après le batch 10 (checkpoint)</td><td>9 044</td><td>3 110 / 3 047 / 3 035</td></tr>
+<tr><td>2 minutes plus tard, dans Kafka</td><td>9 044</td><td>4 169 / 4 018 / 4 017</td></tr>
+<tr><td>Redémarrage, batch 11</td><td colspan="2">repart de 3 110 / 3 047 / 3 035 et rattrape 3 023 lignes</td></tr>
+<tr><td>Fin</td><td>12 063</td><td>12 279 messages lus, dont 202 doublons</td></tr></table>
+<p><b>Ni doublon, ni perte.</b> Nous comparons Silver à tous les messages Kafka lus jusqu'au dernier checkpoint. Sur 12 077 couples (trip_id, status) distincts, 12 063 sont dans Silver, une seule fois chacun. Les 14 absents sont tous antérieurs au watermark du batch qui les a lus, donc en retard de plus de 10 minutes : ils sont écartés par la règle choisie, pas perdus, et restent dans Kafka. Le prix d'un état borné est donc ici de 0,12 % des événements.</p>
+<p><b>Consumer groups.</b> <code>kafka-consumer-groups.sh --list</code> ne montre aucun groupe pour le pipeline : Spark garde ses offsets dans <code>checkpoints/…/offsets</code> et ne les valide pas dans Kafka. Pour comparer, un consommateur classique du groupe <code>pedali-audit</code>, arrêté après 500 messages, apparaît bien avec sa position et son retard :</p>
+<pre>GROUP         TOPIC  PARTITION  CURRENT-OFFSET  LOG-END-OFFSET  LAG
+pedali-audit  trips  2          500             2597            2097
+pedali-audit  trips  1          0               2618            2618
+pedali-audit  trips  0          0               2654            2654</pre>
+<p><b>Exactly-once.</b> Trois conditions sont réunies. La source est <b>rejouable</b> : Kafka conserve les messages. Le <b>checkpoint</b> note les offsets avant le batch et le valide après, donc un batch interrompu est rejoué à l'identique. Le <b>sink</b> est transactionnel : le journal Delta et <code>_spark_metadata</code> ignorent un batch déjà validé. La console n'a ni transaction ni mémoire : un batch rejoué s'affiche deux fois.</p>

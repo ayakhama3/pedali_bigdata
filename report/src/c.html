@@ -1,0 +1,43 @@
+<h2>6. Analyse de graphes : GraphFrames et GraphX</h2>
+<p>Le graphe vient de la couche Silver de l'historique (une semaine, du 9 au 15 novembre) : le flux de démonstration ne couvre qu'environ une heure et ne montrerait pas les flux du matin et du soir.</p>
+<table><tr><th>Table</th><th>Colonnes</th><th>Contenu</th></tr>
+<tr><td>Sommets</td><td><code>id, city, zone_type, capacity</code></td><td>400 stations : Casablanca 140, Marrakech 90, Rabat 90, Tanger 80</td></tr>
+<tr><td>Arêtes TRIP</td><td><code>src, dst, trips, avg_duration_s, avg_distance_km</code></td><td>10 354 couples orientés, 15 207 trajets</td></tr>
+<tr><td>Arêtes par période</td><td>idem + <code>period</code> (matin 6–10 h, soir 16–20 h, journee sinon)</td><td>12 234 arêtes, pour les soldes nets</td></tr></table>
+<p>Sur 15 612 trajets, 28 ont une station d'arrivée inconnue (arêtes orphelines, exclues) et 377 sont des boucles départ = arrivée, traitées à part. Contrôle final : 0 arête orpheline.</p>
+<h3>Motifs et soldes nets (GraphFrames)</h3>
+<p><code>find()</code> trouve 2 252 allers-retours et 34 611 boucles de trois stations. La plus fréquentée, <b>S-MAR-002 → S-MAR-004 → S-MAR-005 → S-MAR-002</b>, compte au moins 108 trajets sur chaque côté ; la suivante n'en a que 5. Ses trois côtés sont aussi les trois seuls corridors d'au moins 10 trajets. Le solde net vaut arrivées − départs :</p>
+<table><tr><th>Sources (se vident)</th><th>Période</th><th class="n">Solde</th><th class="n">Solde / capacité</th><th>Puits (saturent)</th><th>Période</th><th class="n">Solde</th><th class="n">Solde / capacité</th></tr>
+<tr><td>S-CAS-074 (résidentiel)</td><td>journée</td><td class="n">−61</td><td class="n">−3,05</td><td>S-MAR-039 (résidentiel)</td><td>soir</td><td class="n">+19</td><td class="n">1,73</td></tr>
+<tr><td>S-CAS-027 (résidentiel)</td><td>matin</td><td class="n">−19</td><td class="n">−1,90</td><td>S-TNG-046 (affaires)</td><td>matin</td><td class="n">+38</td><td class="n">1,73</td></tr>
+<tr><td>S-MAR-037 (affaires)</td><td>soir</td><td class="n">−37</td><td class="n">−1,68</td><td>S-CAS-027 (résidentiel)</td><td>soir</td><td class="n">+17</td><td class="n">1,70</td></tr></table>
+<h3>GraphX (Scala) et comparaison</h3>
+<div class="duo"><div><p>Le programme <code>scala/GraphXAnalysis.scala</code> relit les mêmes tables en Parquet et donne à chaque station un <code>VertexId</code> (Long) égal à son rang alphabétique. <b>Composantes connexes</b> : 4, exactement les 4 villes. <b>Plus courts chemins</b> vers deux gares par ville : 1,24 à 1,53 trajet en moyenne, 2 au maximum.</p>
+<table><tr><th></th><th class="n">GraphFrames</th><th class="n">GraphX</th></tr><tr><td>API</td><td class="n">Python, DataFrames</td><td class="n">Scala, RDD</td></tr><tr><td>Degrés (400 stations)</td><td class="n" colspan="2">identiques, 0 différence</td></tr><tr><td>PageRank (tol 0,0001)</td><td class="n" colspan="2">corrélation 1,000 ; écart max 1,8·10⁻¹⁵</td></tr><tr><td>Temps, degrés</td><td class="n">2,45 s</td><td class="n">1,93 s</td></tr><tr><td>Temps, PageRank</td><td class="n">28,80 s</td><td class="n">35,62 s</td></tr></table></div>
+<figure style="flex:.8"><img src="../../screenshots/p6_graphx_top.png"><figcaption>Figure 7 — Sortie GraphX : temps et PageRank.</figcaption></figure></div>
+<p>Les résultats coïncident car GraphFrames délègue PageRank à GraphX. L'écart de temps vient d'une seule mesure par outil, sur 2 cœurs, pendant que l'autre session restait ouverte : il ne permet pas de désigner un gagnant. En pratique, GraphFrames convient mieux aux motifs et à l'enchaînement avec Spark SQL, GraphX aux algorithmes sur mesure.</p>
+<p><b>Ce que mesure la centralité.</b> Sept des dix premières stations sont des gares ou le port : elles attirent des trajets venus de stations elles-mêmes fréquentées et servent de correspondance. Limites : PageRank ignore ici le nombre de trajets par arête, la capacité et la demande non servie. S-MAR-002, première au nombre de départs, n'est d'ailleurs pas dans les dix premières.</p>
+<h3>Rééquilibrage recommandé</h3>
+<p><b>Seuils.</b> Une station est signalée si |solde / capacité| ≥ 0,5 sur une période (cumul de la semaine). Priorité haute si ce ratio atteint 1 ou si le PageRank dépasse 1, sa valeur moyenne. Un corridor est « fréquenté » à partir de 10 trajets. On obtient 266 cas à réapprovisionner (132 prioritaires) et 255 à délester (154 prioritaires). Chaque station en déficit est servie par les stations excédentaires les plus proches, même ville et même période, sans dépasser sa capacité : 452 transferts, dont les plus urgents :</p>
+<table><tr><th>Ville, période</th><th>Source → cible</th><th class="n">Véhicules</th><th class="n">Distance</th><th>Motif</th></tr>
+<tr><td>Casablanca, journée</td><td>S-CAS-116 → S-CAS-074 ; S-CAS-042 → S-CAS-074 ; S-CAS-135 → S-CAS-074</td><td class="n">10 + 8 + 2</td><td class="n">1,5 à 4,5 km</td><td>Aucune arrivée, 61 départs</td></tr>
+<tr><td>Casablanca, matin</td><td>S-CAS-105 → S-CAS-027</td><td class="n">10</td><td class="n">4,4 km</td><td>1 arrivée, 20 départs</td></tr>
+<tr><td>Marrakech, soir</td><td>S-MAR-073 → S-MAR-037 ; S-MAR-058 → S-MAR-037 ; S-MAR-039 → S-MAR-037</td><td class="n">14 + 6 + 2</td><td class="n">environ 1 km</td><td>4 arrivées, 41 départs</td></tr></table>
+<h3>Scénarios injectés retrouvés</h3>
+<div class="duo"><div><ul><li><b>Station qui se vide</b> : S-CAS-074, 0 arrivée et 108 départs dans la semaine.</li><li><b>Boucle touristique</b> : S-MAR-002 → 004 → 005, premier motif.</li><li><b>Flux pendulaires</b> (jours ouvrés) : le matin, 1 546 trajets résidentiel → affaires contre 16 en sens inverse ; le soir, 36 contre 1 509.</li><li><b>Véhicule défaillant</b> : V-SC-0137, 26 pannes ; les suivants en ont 2.</li></ul>
+<p><b>Restitution.</b> <code>gold/graph_analysis/results</code> est partitionné par <code>city</code> et <code>result_type</code> (PageRank, soldes, motifs, corridors, recommandations, transferts).</p>
+<p><b>Limites.</b> Une seule semaine, simulée. Le solde est une pression cumulée, pas l'inventaire réel : un camion passerait plusieurs fois par semaine. Les seuils sont à recalibrer sur des données réelles.</p></div>
+<figure><img src="../../notebooks/p6_reseau_ville.png"><figcaption>Figure 8 — Marrakech : taille = PageRank, épaisseur = trajets, boucle touristique en orange.</figcaption></figure></div>
+<h3>Versions et lancement</h3>
+<p>Spark 3.5.3, Scala 2.12.18, <code>graphframes-spark3_2.12:0.10.0</code>, <code>spark-graphx_2.12:3.5.3</code> (inclus dans Spark). Le suffixe <code>_2.12</code> doit correspondre au Scala de Spark. Les JARs sont ajoutés dans le <code>Dockerfile</code> ; sans cela, utiliser <code>spark.jars.packages</code>. GraphX se lance avec <code>spark-shell -i GraphXAnalysisRun.scala</code> (commande complète dans le README).</p>
+<h2>Annexe — contenu du lac (<code>mc ls --recursive local/lake/</code>, extrait)</h2>
+<pre>@@MC@@</pre>
+<h2>Annexe — captures des parties 5 et 6</h2>
+<figure><img src="../../screenshots/j2_minio_gold.png" style="width:62%"><figcaption>MinIO : couche Gold.</figcaption></figure>
+<figure><img src="../../screenshots/p5_describe_history.png" style="width:62%"><figcaption>DESCRIBE HISTORY sur la table Delta Gold.</figcaption></figure>
+<figure><img src="../../screenshots/p5_avant_arret.png"><img src="../../screenshots/p5_reprise.png"><img src="../../screenshots/p5_zero_doublon.png"><figcaption>Reprise : avant l'arrêt, au redémarrage, puis contrôle final.</figcaption></figure>
+<figure><img src="../../screenshots/p6_motifs.png" style="width:44%"><figcaption>Motifs GraphFrames : allers-retours, boucles de trois stations, corridors.</figcaption></figure>
+<figure><img src="../../screenshots/p6_comparaison.png" style="width:70%"><figcaption>Comparaison des degrés et du PageRank, GraphFrames et GraphX.</figcaption></figure>
+<figure><img src="../../screenshots/p6_reequilibrage.png" style="width:66%"><figcaption>Liste des transferts de rééquilibrage.</figcaption></figure>
+<figure><img src="../../screenshots/p6_exports.png" style="width:46%"><figcaption>Exports Parquet : nombre de résultats par type et par ville.</figcaption></figure>
+</body></html>

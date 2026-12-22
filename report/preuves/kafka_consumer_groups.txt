@@ -1,0 +1,16 @@
+$ kafka-topics.sh --describe --topic trips
+Topic: trips	TopicId: ywUqP6BqTkGXsS1OJd2c9A	PartitionCount: 3	ReplicationFactor: 1	Configs: 
+	Topic: trips	Partition: 0	Leader: 1	Replicas: 1	Isr: 1	Elr: 	LastKnownElr: 
+	Topic: trips	Partition: 1	Leader: 1	Replicas: 1	Isr: 1	Elr: 	LastKnownElr: 
+	Topic: trips	Partition: 2	Leader: 1	Replicas: 1	Isr: 1	Elr: 	LastKnownElr: 
+
+$ kafka-consumer-groups.sh --describe --group pedali-audit
+
+GROUP         
+Consumer group 'pedali-audit' has no active members.
+  TOPIC           PARTITION  CURRENT-OFFSET  LOG-END-OFFSET  LAG             CONSUMER-ID     HOST            CLIENT-ID
+pedali-audit    trips           2          500             2597            2097            -               -               -
+pedali-audit    trips           1          0               2618            2618            -               -               -
+pedali-audit    trips           0          0               2654            2654            -               -               -
+$ kafka-consumer-groups.sh --list
+pedali-audit

@@ -1,0 +1,29 @@
+{
+  "vertices": 400,
+  "pagerank_pearson": 1.0,
+  "top10_graphframes": [
+    "S-MAR-001",
+    "S-CAS-002",
+    "S-RAB-001",
+    "S-TNG-007",
+    "S-RAB-002",
+    "S-CAS-001",
+    "S-TNG-001",
+    "S-MAR-008",
+    "S-CAS-003",
+    "S-TNG-058"
+  ],
+  "top10_graphx": [
+    "S-MAR-001",
+    "S-CAS-002",
+    "S-RAB-001",
+    "S-TNG-007",
+    "S-RAB-002",
+    "S-CAS-001",
+    "S-TNG-001",
+    "S-MAR-008",
+    "S-CAS-003",
+    "S-TNG-058"
+  ],
+  "top10_overlap": 10
+}
